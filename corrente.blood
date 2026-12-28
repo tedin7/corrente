@@ -1,0 +1,406 @@
+/// Pure-Blood Miniflux v1 REST API client built on Blood's `http.Client` service seam.
+///
+/// Zero `unsafe`, zero FFI; callers supply any `http.Client` layer (`http.Client.Live` in
+/// production or `http.Client.Stub` in offline tests).
+namespace corrente;
+
+/// Errors returned by Miniflux API operations.
+@derive(std.Eq, std.Show)
+pub enum Error {
+    Http(str)
+    Status(u16, str)
+    Decode(str)
+    InvalidHeader(str)
+}
+
+/// Connection settings for a Miniflux v1 server.
+pub struct Config {
+    pub base_url: str
+    pub api_key: str
+    pub timeout_ms: u64 = 25_000
+    pub max_response_bytes: u64 = 67_108_864
+}
+
+/// Miniflux feed category.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Category {
+    pub id: i64 = 0
+    pub title: str = ""
+}
+
+/// Miniflux feed metadata.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Feed {
+    pub id: i64 = 0
+    pub title: str = ""
+    pub feed_url: str = ""
+    pub site_url: str = ""
+    pub category: Category = Category {}
+}
+
+/// Media enclosure attached to an entry.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Enclosure {
+    pub id: i64 = 0
+    pub url: str = ""
+    pub mime_type: str = ""
+    pub size: i64 = 0
+}
+
+/// One Miniflux feed entry.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Entry {
+    pub id: i64 = 0
+    pub feed_id: i64 = 0
+    pub status: str = ""
+    pub title: str = ""
+    pub url: str = ""
+    pub published_at: str = ""
+    pub content: str = ""
+    pub author: str = ""
+    pub starred: bool = false
+    pub reading_time: i64 = 0
+    pub feed: Feed = Feed {}
+    pub enclosures: Vec<Enclosure> = []
+}
+
+/// Paginated entries response returned by `/v1/entries` and `/v1/feeds/{id}/entries`.
+@derive(std.Json, std.Eq, std.Show)
+pub struct EntriesResponse {
+    pub total: i64 = 0
+    pub entries: Vec<Entry> = []
+}
+
+@derive(std.Json)
+priv struct StatusUpdatePayload {
+    pub entry_ids: Vec<i64>
+    pub status: str
+}
+
+@derive(std.Json)
+priv struct FetchContentResponse {
+    pub content: str = ""
+}
+
+@derive(std.Json)
+priv struct CreateCategoryPayload {
+    pub title: str
+}
+
+@derive(std.Json)
+priv struct CreateFeedPayload {
+    pub feed_url: str
+    pub category_id: i64
+    pub crawler: bool
+}
+
+@derive(std.Json, Copy)
+priv struct CreateFeedResponse {
+    pub feed_id: i64 = 0
+}
+
+@derive(std.Json)
+priv struct UpdateFeedPayload {
+    pub title: str
+    pub category_id: i64
+    pub crawler: bool
+}
+
+/// Miniflux v1 API client.
+pub struct Client {
+    pub config: Config
+}
+
+priv fn trim_trailing_slash(url: str) -> str {
+    let end = url.len()
+    while end > 0 && url.byte(end - 1) == 47u8 {
+        end -= 1
+    }
+    url[0..end].clone()
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+priv fn hex_upper(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 55u8 + v }
+}
+
+/// Percent-encode a string for use in a URL query parameter value.
+pub fn percent_encode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16)
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let unreserved = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37u8)
+            out.push_byte(hex_upper(b >> 4))
+            out.push_byte(hex_upper(b & 0x0fu8))
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Construct a client targeting `base_url` (e.g. `"http://127.0.0.1:8085"`) with an API key.
+pub fn Client.new(base_url: str, api_key: str) -> Client {
+    Client {
+        config: Config {
+            base_url: trim_trailing_slash(base_url),
+            api_key: api_key.clone(),
+        },
+    }
+}
+
+/// Construct a client from an explicit [[Config]].
+pub fn Client.with_config(move config: Config) -> Client {
+    let clean = Config {
+        base_url: trim_trailing_slash(config.base_url),
+        api_key: config.api_key,
+        timeout_ms: config.timeout_ms,
+        max_response_bytes: config.max_response_bytes,
+    }
+    Client { config: clean }
+}
+
+priv fn Client.send_raw(c: Client, method: http.Method, path: str, json_body: Option<str>) -> Vec<u8> needs { http.Client } fails { Error } {
+    let url = "${c.config.base_url}${path}"
+    let req = http.ClientRequest.new(method, url)
+    req = req.with_max_response_bytes(c.config.max_response_bytes)
+    req = req.with_timeout(http.ClientTimeout {
+        connect_ms: 10_000,
+        headers_ms: c.config.timeout_ms,
+        total_ms: c.config.timeout_ms,
+        idle_ms: c.config.timeout_ms,
+    })
+    req = try {
+        req.with_header("X-Auth-Token", c.config.api_key)?
+    } catch {
+        e => fail .InvalidHeader("${e}")
+    }
+    req = try {
+        req.with_header("Accept", "application/json")?
+    } catch {
+        e => fail .InvalidHeader("${e}")
+    }
+    if json_body is .Some(body) {
+        req = req.with_json_body(body)
+    }
+
+    let resp = try {
+        http.Client.execute(req)?
+    } catch {
+        e => fail .Http(e.describe())
+    }
+    if resp.status < 200u16 || resp.status >= 300u16 {
+        let preview = std.text.from_utf8(resp.body) ?? ""
+        let cut = if preview.len() > 240 { preview[0..preview.floor_char_boundary(240)].clone() } else { preview }
+        fail .Status(resp.status, cut)
+    }
+    resp.body
+}
+
+priv fn decode_body<T: std.Json>(raw: [u8]) -> T fails { Error } {
+    let txt = std.text.from_utf8_slice(raw) catch {
+        _ => fail .Decode("invalid UTF-8 in response body")
+    }
+    std.json.decode<T>(txt) catch {
+        e => fail .Decode("${e}")
+    }
+}
+
+/// Fetch a single entry by ID (`GET /v1/entries/{id}`).
+pub fn Client.entry(c: Client, entry_id: i64) -> Entry needs { http.Client } fails { Error } {
+    let raw = c.send_raw(.Get, "/v1/entries/${entry_id}", .None)?
+    decode_body<Entry>(raw.view_of())?
+}
+
+/// Fetch one page of entries using a raw query string (e.g. `"status=unread&limit=100"`).
+pub fn Client.entries_page(c: Client, query: str) -> EntriesResponse needs { http.Client } fails { Error } {
+    let path = if query.is_empty() { "/v1/entries" } else { "/v1/entries?${query}" }
+    let raw = c.send_raw(.Get, path, .None)?
+    decode_body<EntriesResponse>(raw.view_of())?
+}
+
+/// Fetch all unread entries (starred entries first, deduplicated by entry ID).
+///
+/// Pass `limit = 0` for unlimited pagination. Optionally exclude one feed by ID or
+/// case-insensitive title (useful when excluding a synthetic digest/dossier feed).
+pub fn Client.unread_entries(
+    c: Client,
+    limit: u64,
+    exclude_feed_id: Option<i64> = .None,
+    exclude_feed_title_lower: str = "",
+) -> Vec<Entry> needs { http.Client } fails { Error } {
+    let out: Vec<Entry> = []
+    let seen: Set<i64> = Set.new()
+    let unlimited = limit == 0
+    let page_size: u64 = 500
+    let ex_title = ascii_lower(exclude_feed_title_lower.trim())
+
+    let pass: u64 = 0
+    while pass < 2 {
+        let extra = if pass == 0 { "&starred=true" } else { "" }
+        let offset: u64 = 0
+        while true {
+            if !unlimited && out.len() >= limit {
+                break
+            }
+            let req_limit = if unlimited {
+                page_size
+            } else {
+                let rem = limit - out.len()
+                if rem < page_size { rem } else { page_size }
+            }
+            if req_limit == 0 {
+                break
+            }
+            let q = "status=unread${extra}&order=published_at&direction=desc&limit=${req_limit}&offset=${offset}"
+            let page = c.entries_page(q)?
+            let batch_len = page.entries.len()
+            if batch_len == 0 {
+                break
+            }
+            for e in move page.entries {
+                let eid = e.id
+                let fid = if e.feed.id != 0 { e.feed.id } else { e.feed_id }
+                let skip_id = if exclude_feed_id is .Some(ex_id) { fid == ex_id } else { false }
+                let skip_title = !ex_title.is_empty() && ascii_lower(e.feed.title.trim()) == ex_title
+                if !skip_id && !skip_title && !seen.contains(eid) {
+                    seen.insert(eid)
+                    out.push(move e)
+                    if !unlimited && out.len() >= limit {
+                        break
+                    }
+                }
+            }
+            if batch_len < req_limit {
+                break
+            }
+            offset += batch_len
+        }
+        pass += 1
+    }
+    out
+}
+
+/// Fetch entries for a specific feed (`GET /v1/feeds/{feed_id}/entries`).
+pub fn Client.feed_entries(c: Client, feed_id: i64, limit: u64) -> EntriesResponse needs { http.Client } fails { Error } {
+    let raw = c.send_raw(.Get, "/v1/feeds/${feed_id}/entries?limit=${limit}&order=id&direction=desc", .None)?
+    decode_body<EntriesResponse>(raw.view_of())?
+}
+
+/// Search entries by query string (`GET /v1/entries?search=...`).
+pub fn Client.search_entries(c: Client, query: str, limit: u64) -> EntriesResponse needs { http.Client } fails { Error } {
+    let q = percent_encode(query)
+    let raw = c.send_raw(.Get, "/v1/entries?search=${q}&limit=${limit}", .None)?
+    decode_body<EntriesResponse>(raw.view_of())?
+}
+
+/// Invoke Miniflux's built-in content scraper (`GET /v1/entries/{id}/fetch-content`).
+pub fn Client.fetch_content(c: Client, entry_id: i64) -> Option<str> needs { http.Client } fails { Error } {
+    let raw = c.send_raw(.Get, "/v1/entries/${entry_id}/fetch-content", .None)?
+    let resp = decode_body<FetchContentResponse>(raw.view_of())?
+    if resp.content.is_empty() { .None } else { .Some(resp.content) }
+}
+
+/// Update status (`"read"` or `"unread"`) for entries in automatic 500-ID batches.
+pub fn Client.set_entries_status(c: Client, entry_ids: [i64], status: str) needs { http.Client } fails { Error } {
+    let n = entry_ids.len()
+    let i: u64 = 0
+    while i < n {
+        let end = if i + 500 < n { i + 500 } else { n }
+        let chunk: Vec<i64> = Vec.with_capacity(end - i)
+        let j = i
+        while j < end {
+            chunk.push(entry_ids[j])
+            j += 1
+        }
+        let body = std.json.encode(StatusUpdatePayload {
+            entry_ids: move chunk,
+            status: status.clone(),
+        })
+        let _ = c.send_raw(.Put, "/v1/entries", .Some(body))?
+        i = end
+    }
+}
+
+/// Mark entries as read (`PUT /v1/entries`).
+pub fn Client.mark_read(c: Client, entry_ids: [i64]) needs { http.Client } fails { Error } {
+    c.set_entries_status(entry_ids, "read")?
+}
+
+/// Mark entries as unread (`PUT /v1/entries`).
+pub fn Client.mark_unread(c: Client, entry_ids: [i64]) needs { http.Client } fails { Error } {
+    c.set_entries_status(entry_ids, "unread")?
+}
+
+/// Toggle bookmark/star on an entry and return the updated [[Entry]].
+pub fn Client.toggle_bookmark(c: Client, entry_id: i64) -> Entry needs { http.Client } fails { Error } {
+    let _ = c.send_raw(.Put, "/v1/entries/${entry_id}/bookmark", .None)?
+    c.entry(entry_id)?
+}
+
+/// List all categories (`GET /v1/categories`).
+pub fn Client.categories(c: Client) -> Vec<Category> needs { http.Client } fails { Error } {
+    let raw = c.send_raw(.Get, "/v1/categories", .None)?
+    decode_body<Vec<Category>>(raw.view_of())?
+}
+
+/// Create a new category (`POST /v1/categories`).
+pub fn Client.create_category(c: Client, title: str) -> Category needs { http.Client } fails { Error } {
+    let body = std.json.encode(CreateCategoryPayload { title: title.clone() })
+    let raw = c.send_raw(.Post, "/v1/categories", .Some(body))?
+    decode_body<Category>(raw.view_of())?
+}
+
+/// List all subscribed feeds (`GET /v1/feeds`).
+pub fn Client.feeds(c: Client) -> Vec<Feed> needs { http.Client } fails { Error } {
+    let raw = c.send_raw(.Get, "/v1/feeds", .None)?
+    decode_body<Vec<Feed>>(raw.view_of())?
+}
+
+/// Subscribe to a new feed (`POST /v1/feeds`) and return its new `feed_id`.
+pub fn Client.create_feed(c: Client, feed_url: str, category_id: i64, crawler: bool) -> i64 needs { http.Client } fails { Error } {
+    let body = std.json.encode(CreateFeedPayload {
+        feed_url: feed_url.clone(),
+        category_id: category_id,
+        crawler: crawler,
+    })
+    let raw = c.send_raw(.Post, "/v1/feeds", .Some(body))?
+    let resp = decode_body<CreateFeedResponse>(raw.view_of())?
+    resp.feed_id
+}
+
+/// Update feed title, category, and crawler setting (`PUT /v1/feeds/{feed_id}`).
+pub fn Client.update_feed(c: Client, feed_id: i64, title: str, category_id: i64, crawler: bool) needs { http.Client } fails { Error } {
+    let body = std.json.encode(UpdateFeedPayload {
+        title: title.clone(),
+        category_id: category_id,
+        crawler: crawler,
+    })
+    let _ = c.send_raw(.Put, "/v1/feeds/${feed_id}", .Some(body))?
+}
+
+/// Trigger an immediate refresh of a feed (`PUT /v1/feeds/{feed_id}/refresh`).
+pub fn Client.refresh_feed(c: Client, feed_id: i64) needs { http.Client } fails { Error } {
+    let _ = c.send_raw(.Put, "/v1/feeds/${feed_id}/refresh", .None)?
+}

@@ -1,0 +1,53 @@
+namespace corrente;
+
+test "percent_encode encodes spaces and punctuation" {
+    assert(percent_encode("hello world") == "hello%20world")
+    assert(percent_encode("a/b?c=1&d=2") == "a%2Fb%3Fc%3D1%26d%3D2")
+    assert(percent_encode("safe-name_1.0~") == "safe-name_1.0~")
+}
+
+test "entry, unread pagination, mark_read, and bookmark work against stub client" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get(
+            "/v1/entries/42",
+            200u16,
+            "{\"id\":42,\"feed_id\":7,\"status\":\"unread\",\"title\":\"Hello\",\"url\":\"https://example.org/42\",\"published_at\":\"2026-12-28T07:00:00Z\",\"content\":\"<p>Body</p>\",\"author\":\"Editor\",\"starred\":true,\"reading_time\":3,\"feed\":{\"id\":7,\"title\":\"Example Feed\",\"category\":{\"id\":1,\"title\":\"News\"}},\"enclosures\":[]}",
+        )
+        http.ClientStubCtrl.on_get(
+            "/v1/entries",
+            200u16,
+            "{\"total\":2,\"entries\":[{\"id\":42,\"feed_id\":7,\"title\":\"Starred\",\"starred\":true,\"feed\":{\"id\":7,\"title\":\"News\"}},{\"id\":99,\"feed_id\":50,\"title\":\"Skip Me\",\"starred\":false,\"feed\":{\"id\":50,\"title\":\"Digest\"}}]}",
+        )
+        http.ClientStubCtrl.on_put("/v1/entries", 204u16, "")
+        http.ClientStubCtrl.on_put("/v1/entries/42/bookmark", 204u16, "")
+        http.ClientStubCtrl.on_get("/v1/categories", 200u16, "[{\"id\":1,\"title\":\"News\"}]")
+
+        let mf = Client.new("http://127.0.0.1:8085/", "test-key")
+        let e = mf.entry(42)?
+        assert(e.id == 42)
+        assert(e.title == "Hello")
+        assert(e.starred)
+        assert(e.feed.category.title == "News")
+
+        let unread = mf.unread_entries(0, .Some(50), "")?
+        assert(unread.len() == 1)
+        assert(unread[0].id == 42)
+
+        mf.mark_read([42, 43])?
+        let toggled = mf.toggle_bookmark(42)?
+        assert(toggled.id == 42)
+
+        let cats = mf.categories()?
+        assert(cats.len() == 1)
+        assert(cats[0].title == "News")
+    }
+}
+
+test "non-2xx status fails with Error.Status" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/v1/entries/404", 404u16, "{\"error_message\":\"not found\"}")
+        let mf = Client.new("http://127.0.0.1:8085", "bad-key")
+        let res = try mf.entry(404)
+        assert(res.is_err())
+    }
+}
