@@ -1,5 +1,7 @@
 # corrente
 
+[![BloodPkg](https://bloodpkg.org/badge/tedin7/corrente.svg)](https://bloodpkg.org/pkg/tedin7/corrente/)
+
 Pure-Blood Miniflux v1 REST API client built over Blood's `http.Client` service seam.
 
 An independent project, not part of Blood. Built with AI assistance.
