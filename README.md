@@ -18,9 +18,9 @@ Depends on Blood's official `http` package:
 
 - `caps`: `[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]`
 - `grants`:
-  - `Grant { via: ["corrente", "http", "schedule"], caps: [.Clock] }` (or direct `http` grants when your package also depends on `http`)
-  - `Grant { via: ["corrente", "http", "tls"], caps: [.Fs] }`
-  - `Grant { via: ["corrente", "http", "tls.io"], caps: [.Fs, .Net] }`
+  - `Grant { source: .Blood, via: ["corrente", "http", "schedule"], caps: [.Clock] }` (or direct `http` grants when your package also depends on `http`)
+  - `Grant { source: .Blood, via: ["corrente", "http", "tls"], caps: [.Fs] }`
+  - `Grant { source: .Blood, via: ["corrente", "http", "tls.io"], caps: [.Fs, .Net] }`
 
 ## Installation
 
