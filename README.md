@@ -1,12 +1,35 @@
+[![corrente — Pure-Blood Miniflux v1 REST API client](site/headline.png)](https://tedin7.github.io/corrente/)
+
 # corrente
 
 [![BloodPkg](https://bloodpkg.org/badge/tedin7/corrente.svg)](https://bloodpkg.org/pkg/tedin7/corrente/)
+[![CI](https://github.com/tedin7/corrente/actions/workflows/ci.yml/badge.svg)](https://github.com/tedin7/corrente/actions/workflows/ci.yml)
 
-[![CI](https://github.com/tedin7/corrente/actions/workflows/ci.yml/badge.svg)](https://github.com/tedin7/corrente/actions/workflows/ci.yml) &nbsp; [Roadmap](docs/ROADMAP.md) · [Join with an agent](JOIN.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](llms.txt)
+[Live Site](https://tedin7.github.io/corrente/) · [Roadmap](docs/ROADMAP.md) · [Join with an agent](JOIN.md) · [Contributing](CONTRIBUTING.md) · [Skill](skills/corrente/SKILL.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [llms.txt](llms.txt)
 
 Pure-Blood Miniflux v1 REST API client built over Blood's `http.Client` service seam.
 
 An independent project, not part of Blood. Built with AI assistance.
+
+## You need | You write
+
+| You need | You write |
+|---|---|
+| Create a Miniflux client | `let mf = corrente.Client.new("http://127.0.0.1:8085", api_key)` |
+| Fetch starred-first unread entries | `let unread = mf.unread_entries(100, .None, "")?` |
+| Search entries (percent-encoded) | `let res = mf.search_entries("blood lang", 50)?` |
+| Mark IDs read (500/request batch) | `mf.mark_read(entry_ids)?` |
+| Bookmark / star an entry | `mf.toggle_bookmark(entry_id)?` |
+
+### Agent Skill & Help Build It
+
+```sh
+npx skills add tedin7/corrente
+```
+
+```text
+Clone https://github.com/tedin7/corrente, read JOIN.md, docs/ROADMAP.md, and llms.txt, pick an open good first issue, implement a minimal well-tested fix using http.Client.Stub, run blood check --all-errors && blood lint && BLOOD_NO_VERDICT_CACHE=1 blood test, and open a PR.
+```
 
 ## Features
 
