@@ -7,6 +7,15 @@
 
 [Live Site](https://tedin7.github.io/corrente/) · [Roadmap](docs/ROADMAP.md) · [Join with an agent](JOIN.md) · [Contributing](CONTRIBUTING.md) · [Skill](skills/corrente/SKILL.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [llms.txt](llms.txt)
 
+<p align="center">
+  <a href="https://tedin7.github.io/corrente/">
+    <picture>
+      <source srcset="site/demo.webp" type="image/webp">
+      <img src="site/headline.png" width="800" alt="corrente live demo preview">
+    </picture>
+  </a>
+</p>
+
 Pure-Blood Miniflux v1 REST API client built over Blood's `http.Client` service seam.
 
 An independent project, not part of Blood. Built with AI assistance.
