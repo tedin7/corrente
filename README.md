@@ -2,6 +2,8 @@
 
 [![BloodPkg](https://bloodpkg.org/badge/tedin7/corrente.svg)](https://bloodpkg.org/pkg/tedin7/corrente/)
 
+[![CI](https://github.com/tedin7/corrente/actions/workflows/ci.yml/badge.svg)](https://github.com/tedin7/corrente/actions/workflows/ci.yml) &nbsp; [Roadmap](docs/ROADMAP.md) · [Join with an agent](JOIN.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](llms.txt)
+
 Pure-Blood Miniflux v1 REST API client built over Blood's `http.Client` service seam.
 
 An independent project, not part of Blood. Built with AI assistance.

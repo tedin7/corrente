@@ -1,0 +1,36 @@
+# corrente
+
+> Pure-Blood Miniflux v1 REST API client built over Blood's injectable http.Client service seam.
+
+## Install
+
+- `blood pkg add github:tedin7/corrente@v0.1.0 --caps Clock,Fs,Net,Process,Random,Scheduler`
+- Repository: https://github.com/tedin7/corrente
+- Package name: `corrente`
+- Capabilities: caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] via Blood's official http package (zero unsafe, zero FFI; offline tests use http.Client.Stub)
+- Toolchain verified: Blood 0.0.28
+
+## What It Does
+
+- Typed `std.Json`-derived Miniflux v1 structs for entries, feeds, categories, and enclosures.
+- Core entries/feeds/categories endpoints including starred-first deduplicated `unread_entries` and 500-ID batched read/unread updates.
+- 100% offline-testable via `http.Client.Stub` with zero `unsafe` and zero FFI.
+
+## Key API
+
+- `corrente.Client.new(base_url, api_key)` — Miniflux v1 REST client.
+- Entries: `unread_entries`, `entry`, `feed_entries`, `search_entries`, `fetch_content`, batched `mark_read`/`mark_unread` (500 IDs/req), `toggle_bookmark`.
+- Feeds & categories: `categories`, `create_category`, `feeds`, `create_feed`, `update_feed`, `refresh_feed`.
+
+## Verification
+
+- `blood check --all-errors`, `blood lint`, `BLOOD_NO_VERDICT_CACHE=1 blood test`
+
+## Docs & Onboarding
+
+- [README](README.md): Overview, examples, and limits
+- [JOIN.md](JOIN.md): One-line coding-agent prompt and contributor quickstart
+- [docs/ROADMAP.md](docs/ROADMAP.md): Current capabilities and planned expansion
+- [CONTRIBUTING.md](CONTRIBUTING.md): Project layout, local checks, and PR checklist
+- [Issues](https://github.com/tedin7/corrente/issues): Scoped `good first issue` and `help wanted` tasks
+- [Discussions](https://github.com/tedin7/corrente/discussions): Design ideas and questions
